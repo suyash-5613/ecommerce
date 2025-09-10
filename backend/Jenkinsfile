@@ -1,0 +1,55 @@
+// Jenkinsfile
+
+pipeline {
+    agent any
+
+    tools {
+        // Make sure these names match your Jenkins Global Tool Configuration
+        maven 'Maven3' 
+        jdk 'JDK17'
+    }
+
+    environment {
+        // Uses the credential with the ID 'db-credentials' from Jenkins
+        DB_CREDS = credentials('db-credentials')
+    }
+
+    stages {
+        stage('1. Checkout Code') {
+            steps {
+                // This step is handled by the Jenkins job configuration
+                // but it's good practice to keep it here.
+                checkout scm
+            }
+        }
+
+        stage('2. Build Application') {
+            steps {
+                // Builds the executable .jar file
+                sh 'mvn clean package -DskipTests'
+            }
+        }
+
+        stage('3. Deploy & Run') {
+            steps {
+                sh '''
+                    #!/bin/bash
+                    JAR_NAME=$(find target -name "*.jar" | head -n 1)
+                    
+                    echo "Stopping any existing process..."
+                    PID=$(ps -ef | grep "$JAR_NAME" | grep -v grep | awk '{print $2}')
+                    if [ -n "$PID" ]; then
+                        kill -9 $PID
+                        echo "Killed old process with PID $PID."
+                    fi
+                    
+                    echo "Starting the application..."
+                    nohup java -jar \
+                        -Dspring.datasource.username=$DB_CREDS_USR \
+                        -Dspring.datasource.password=$DB_CREDS_PW \
+                        $JAR_NAME > backend-log.txt 2>&1 &
+                '''
+            }
+        }
+    }
+}
